@@ -1,0 +1,771 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>NETPULSE — Speed Test</title>
+<link rel="icon" href="data:image/svg+xml,<svg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 100 100'><text y='.9em' font-size='90'>⚡</text></svg>">
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap" rel="stylesheet">
+<style>
+  :root {
+    --bg:          #050a06;
+    --bg2:         #081009;
+    --green:       #00ff6a;
+    --green-dim:   #00c44f;
+    --green-glow:  rgba(0,255,106,0.15);
+    --green-faint: rgba(0,255,106,0.04);
+    --amber:       #ffb300;
+    --red:         #ff3b3b;
+    --blue:        #4aaeff;
+    --text:        #a0ffb8;
+    --text-dim:    #4a7a55;
+    --border:      rgba(0,255,106,0.18);
+    --scan:        rgba(0,255,106,0.03);
+    --grid:        rgba(0,255,106,0.055);
+  }
+
+  *, *::before, *::after { margin:0; padding:0; box-sizing:border-box; }
+
+  body {
+    background: var(--bg);
+    color: var(--text);
+    font-family: 'Share Tech Mono', monospace;
+    min-height: 100vh;
+    overflow-x: hidden;
+    cursor: crosshair;
+  }
+
+  /* CRT scanlines */
+  body::before {
+    content:'';
+    position:fixed; inset:0;
+    background: repeating-linear-gradient(
+      0deg, transparent, transparent 2px,
+      var(--scan) 2px, var(--scan) 4px
+    );
+    pointer-events:none; z-index:1000;
+  }
+
+  /* Grid */
+  body::after {
+    content:'';
+    position:fixed; inset:0;
+    background-image:
+      linear-gradient(var(--grid) 1px, transparent 1px),
+      linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+    background-size: 40px 40px;
+    pointer-events:none; z-index:0;
+  }
+
+  .container {
+    position:relative; z-index:1;
+    max-width: 920px;
+    margin: 0 auto;
+    padding: 28px 20px 70px;
+  }
+
+  /* ── HEADER ── */
+  header { text-align:center; margin-bottom:36px; }
+
+  .logo {
+    font-family:'Orbitron',sans-serif;
+    font-weight:900;
+    font-size: clamp(2rem,6vw,3.6rem);
+    color: var(--green);
+    text-shadow: 0 0 18px var(--green), 0 0 50px rgba(0,255,106,0.3);
+    letter-spacing:.2em;
+    animation: logoFlicker 9s infinite;
+  }
+
+  .tagline {
+    font-size:.68rem; color:var(--text-dim);
+    letter-spacing:.38em; margin-top:5px; text-transform:uppercase;
+  }
+
+  .status-bar {
+    display:flex; flex-wrap:wrap; justify-content:center;
+    gap:20px; margin-top:14px;
+    font-size:.62rem; color:var(--text-dim); letter-spacing:.14em;
+  }
+  .status-dot {
+    display:inline-block; width:6px; height:6px; border-radius:50%;
+    background:var(--green); margin-right:5px;
+    animation:blink 1.2s infinite; box-shadow:0 0 6px var(--green);
+  }
+
+  /* ── GAUGE ── */
+  .gauge-section {
+    display:flex; flex-direction:column; align-items:center;
+    margin-bottom:28px;
+  }
+
+  .gauge-wrap {
+    position:relative; width:300px; height:160px;
+  }
+
+  .gauge-svg { width:100%; height:100%;
+    filter: drop-shadow(0 0 14px rgba(0,255,106,0.35));
+  }
+
+  .gauge-arc-bg {
+    fill:none; stroke:rgba(0,255,106,0.1);
+    stroke-width:14; stroke-linecap:round;
+  }
+
+  .gauge-arc-fill {
+    fill:none; stroke:var(--green);
+    stroke-width:14; stroke-linecap:round;
+    stroke-dasharray:471; stroke-dashoffset:471;
+    transition: stroke-dashoffset .06s linear;
+    filter: drop-shadow(0 0 8px var(--green));
+  }
+
+  .gauge-needle {
+    transform-origin:150px 150px;
+    transform: rotate(-90deg);
+    transition: transform .08s ease-out;
+  }
+
+  .speed-display { text-align:center; margin-top:-16px; }
+
+  .speed-value {
+    font-family:'Orbitron',sans-serif;
+    font-size:4.2rem; font-weight:900;
+    color:var(--green);
+    text-shadow: 0 0 18px var(--green), 0 0 40px rgba(0,255,106,0.35);
+    line-height:1; display:inline-block;
+    min-width:210px; text-align:center;
+    transition: color .3s;
+  }
+
+  .speed-unit { font-size:.95rem; color:var(--text-dim); letter-spacing:.2em; margin-top:4px; }
+  .speed-label { font-size:.6rem; color:var(--text-dim); letter-spacing:.35em; text-transform:uppercase; margin-top:6px; }
+
+  .phase-bar {
+    width:300px; height:3px;
+    background:rgba(0,255,106,0.1);
+    margin:12px auto 0; overflow:hidden;
+  }
+  .phase-bar-fill {
+    height:100%; background:var(--green);
+    width:0%; box-shadow:0 0 8px var(--green);
+    transition: width .15s linear;
+  }
+  .phase-indicator {
+    text-align:center; font-size:.58rem;
+    letter-spacing:.35em; color:var(--text-dim);
+    margin-top:5px; min-height:13px; text-transform:uppercase;
+  }
+
+  /* ── METRIC CARDS ── */
+  .metrics {
+    display:grid; grid-template-columns:repeat(3,1fr);
+    gap:10px; margin-bottom:24px;
+  }
+
+  .metric-card {
+    border:1px solid var(--border);
+    background:var(--green-faint);
+    padding:15px 13px; position:relative;
+    overflow:hidden; transition: border-color .3s, background .3s;
+  }
+  .metric-card::before {
+    content:''; position:absolute;
+    top:0; left:0; width:3px; height:100%;
+    background:var(--green); opacity:.35;
+    transition: opacity .3s;
+  }
+  .metric-card.active::before { opacity:1; box-shadow:0 0 10px var(--green); animation:pulseBar .6s infinite alternate; }
+  .metric-card.active { border-color:rgba(0,255,106,.5); background:rgba(0,255,106,.07); }
+  .metric-card.done .metric-value { color:var(--green); text-shadow:0 0 10px rgba(0,255,106,.5); }
+
+  .metric-icon { font-size:.58rem; letter-spacing:.28em; color:var(--text-dim); margin-bottom:7px; text-transform:uppercase; }
+  .metric-value { font-family:'Orbitron',sans-serif; font-size:1.55rem; font-weight:700; color:var(--text-dim); transition:all .3s; }
+  .metric-unit { font-size:.58rem; color:var(--text-dim); letter-spacing:.18em; margin-top:2px; }
+
+  /* ── WAVEFORM ── */
+  .waveform-container {
+    border:1px solid var(--border); background:var(--green-faint);
+    padding:10px; margin-bottom:24px;
+    position:relative; overflow:hidden; height:76px;
+  }
+  .waveform-label {
+    position:absolute; top:7px; left:11px;
+    font-size:.53rem; letter-spacing:.28em; color:var(--text-dim); text-transform:uppercase;
+  }
+  #waveformCanvas { width:100%; height:100%; display:block; }
+
+  /* ── BUTTON ── */
+  .btn-wrap { display:flex; justify-content:center; margin-bottom:24px; }
+
+  .start-btn {
+    font-family:'Orbitron',sans-serif; font-weight:700;
+    font-size:.88rem; letter-spacing:.3em; text-transform:uppercase;
+    color:var(--bg); background:var(--green);
+    border:none; padding:15px 50px;
+    cursor:pointer; position:relative; overflow:hidden;
+    clip-path: polygon(10px 0%,100% 0%,calc(100% - 10px) 100%,0% 100%);
+    transition:all .2s;
+    box-shadow: 0 0 28px rgba(0,255,106,.4), inset 0 0 18px rgba(255,255,255,.1);
+  }
+  .start-btn:hover:not(:disabled) {
+    background:#33ff88;
+    box-shadow:0 0 48px rgba(0,255,106,.6), inset 0 0 18px rgba(255,255,255,.15);
+    transform:scale(1.03);
+  }
+  .start-btn:active:not(:disabled) { transform:scale(.97); }
+  .start-btn:disabled { opacity:.45; cursor:not-allowed; }
+  .start-btn .btn-scan {
+    position:absolute; top:-100%; left:0;
+    width:100%; height:100%;
+    background:linear-gradient(transparent,rgba(255,255,255,.18),transparent);
+    animation:btnScan 2s infinite;
+  }
+
+  /* ── TERMINAL LOG ── */
+  .terminal-wrap { margin-bottom:16px; }
+  .terminal-header {
+    display:flex; align-items:center; gap:8px;
+    margin-bottom:7px; font-size:.54rem;
+    letter-spacing:.28em; color:var(--text-dim); text-transform:uppercase;
+  }
+  .terminal {
+    border:1px solid var(--border); background:rgba(0,0,0,.55);
+    font-size:.63rem; line-height:1.85; padding:14px;
+    height:128px; overflow-y:auto; color:var(--text-dim);
+    scrollbar-width:thin; scrollbar-color:var(--green-dim) transparent;
+  }
+  .log-line { margin-bottom:1px; }
+  .log-line.ok   { color:var(--green-dim); }
+  .log-line.warn { color:var(--amber); }
+  .log-line.err  { color:var(--red); }
+  .log-line.info { color:var(--blue); }
+
+  /* ── INFO ROW ── */
+  .info-row {
+    display:grid; grid-template-columns:1fr 1fr;
+    gap:10px; margin-top:16px;
+  }
+  .info-card {
+    border:1px solid var(--border); background:var(--green-faint);
+    padding:11px 13px; font-size:.6rem; color:var(--text-dim); letter-spacing:.09em;
+    white-space:pre-wrap; line-height:1.7;
+  }
+  .info-card strong {
+    color:var(--text); font-family:'Orbitron',sans-serif;
+    font-size:.58rem; display:block; margin-bottom:4px; letter-spacing:.2em;
+  }
+
+  /* ── CORNER BRACKETS ── */
+  .bracket-box { position:relative; }
+  .bracket-box::before,.bracket-box::after,
+  .bracket-box>.br::before,.bracket-box>.br::after {
+    content:''; position:absolute;
+    width:11px; height:11px;
+    border-color:var(--green); border-style:solid; opacity:.45;
+  }
+  .bracket-box::before { top:-1px; left:-1px; border-width:2px 0 0 2px; }
+  .bracket-box::after  { top:-1px; right:-1px; border-width:2px 2px 0 0; }
+  .bracket-box>.br::before { bottom:-1px; left:-1px; border-width:0 0 2px 2px; }
+  .bracket-box>.br::after  { bottom:-1px; right:-1px; border-width:0 2px 2px 0; }
+
+  /* ── RESULT BADGE ── */
+  .result-badge {
+    display:none; text-align:center; margin:12px 0 20px;
+    font-family:'Orbitron',sans-serif; font-size:.8rem;
+    letter-spacing:.25em; color:var(--green);
+    text-shadow:0 0 12px rgba(0,255,106,.5);
+    text-transform:uppercase;
+    border:1px solid rgba(0,255,106,.3);
+    padding:10px 24px;
+    background:rgba(0,255,106,.04);
+  }
+  .result-badge.show { display:block; animation:fadeIn .5s; }
+
+  /* ── ANIMATIONS ── */
+  @keyframes blink    { 0%,100%{opacity:1} 50%{opacity:.1} }
+  @keyframes logoFlicker { 0%,93%,96%,100%{opacity:1} 94.5%{opacity:.55} }
+  @keyframes pulseBar { from{opacity:.7} to{opacity:1} }
+  @keyframes btnScan  { 0%{top:-100%} 100%{top:200%} }
+  @keyframes fadeIn   { from{opacity:0;transform:translateY(6px)} to{opacity:1;transform:none} }
+
+  @media(max-width:500px){
+    .metrics { grid-template-columns:1fr 1fr; }
+    .metrics .metric-card:last-child { grid-column:span 2; }
+    .logo { font-size:1.9rem; }
+    .speed-value { font-size:3.2rem; }
+    .info-row { grid-template-columns:1fr; }
+    .phase-bar, .gauge-wrap { width:260px; }
+  }
+</style>
+</head>
+<body>
+<div class="container">
+
+  <header>
+    <div class="logo">NETPULSE</div>
+    <div class="tagline">Open Source · Self-Hosted · No Tracking</div>
+    <div class="status-bar">
+      <span><span class="status-dot"></span>SERVER ONLINE</span>
+      <span id="tsDisplay">--:--:--</span>
+      <span id="ipDisplay">IP: RESOLVING…</span>
+      <span id="serverVer">v2.1.0</span>
+    </div>
+  </header>
+
+  <!-- Gauge -->
+  <div class="gauge-section">
+    <div class="gauge-wrap bracket-box">
+      <div class="br"></div>
+      <svg class="gauge-svg" viewBox="0 0 300 160">
+        <g id="ticks"></g>
+        <path class="gauge-arc-bg" d="M 30 150 A 120 120 0 0 1 270 150"/>
+        <path class="gauge-arc-fill" id="gaugeFill" d="M 30 150 A 120 120 0 0 1 270 150"/>
+        <g class="gauge-needle" id="gaugeNeedle">
+          <line x1="150" y1="150" x2="150" y2="42"
+            stroke="var(--green)" stroke-width="2" stroke-linecap="round"
+            filter="url(#glow)"/>
+          <circle cx="150" cy="150" r="6"
+            fill="var(--bg)" stroke="var(--green)" stroke-width="2"/>
+        </g>
+        <defs>
+          <filter id="glow">
+            <feGaussianBlur stdDeviation="3" result="blur"/>
+            <feMerge><feMergeNode in="blur"/><feMergeNode in="SourceGraphic"/></feMerge>
+          </filter>
+        </defs>
+        <text x="24"  y="168" fill="var(--text-dim)" font-size="9" font-family="Share Tech Mono" text-anchor="middle">0</text>
+        <text x="270" y="168" fill="var(--text-dim)" font-size="9" font-family="Share Tech Mono" text-anchor="middle">1G</text>
+        <text x="150" y="22"  fill="var(--text-dim)" font-size="9" font-family="Share Tech Mono" text-anchor="middle">500</text>
+      </svg>
+    </div>
+
+    <div class="speed-display">
+      <div class="speed-value" id="speedVal">0.0</div>
+      <div class="speed-unit">Mbps</div>
+      <div class="phase-bar"><div class="phase-bar-fill" id="phaseBar"></div></div>
+      <div class="phase-indicator" id="phaseText">READY TO TEST</div>
+    </div>
+  </div>
+
+  <!-- Metrics -->
+  <div class="metrics">
+    <div class="metric-card" id="card-ping">
+      <div class="metric-icon">▶ Latency</div>
+      <div class="metric-value" id="pingVal">—</div>
+      <div class="metric-unit">ms ping</div>
+    </div>
+    <div class="metric-card" id="card-dl">
+      <div class="metric-icon">↓ Download</div>
+      <div class="metric-value" id="dlVal">—</div>
+      <div class="metric-unit">Mbps</div>
+    </div>
+    <div class="metric-card" id="card-ul">
+      <div class="metric-icon">↑ Upload</div>
+      <div class="metric-value" id="ulVal">—</div>
+      <div class="metric-unit">Mbps</div>
+    </div>
+  </div>
+
+  <!-- Result badge -->
+  <div class="result-badge" id="resultBadge"></div>
+
+  <!-- Waveform -->
+  <div class="waveform-container bracket-box">
+    <div class="br"></div>
+    <div class="waveform-label">◈ Live Throughput Waveform</div>
+    <canvas id="waveformCanvas"></canvas>
+  </div>
+
+  <!-- Start button -->
+  <div class="btn-wrap">
+    <button class="start-btn" id="startBtn" onclick="startTest()">
+      <span class="btn-scan"></span>
+      ▶ BEGIN TEST
+    </button>
+  </div>
+
+  <!-- Terminal -->
+  <div class="terminal-wrap">
+    <div class="terminal-header">
+      <span class="status-dot" style="animation-duration:.5s"></span>
+      DIAGNOSTIC LOG
+    </div>
+    <div class="terminal" id="terminal">
+      <div class="log-line info">[SYSTEM] NETPULSE v2.1.0 initialized.</div>
+      <div class="log-line">[SYSTEM] Self-hosted backend connected. Awaiting test sequence…</div>
+    </div>
+  </div>
+
+  <!-- Info -->
+  <div class="info-row">
+    <div class="info-card" id="connInfo">
+      <strong>Connection Info</strong>Resolving…</div>
+    <div class="info-card">
+      <strong>Methodology</strong>Ping: 12× RTT to /api/ping, trimmed avg
+Download: streaming /api/download, sampled every 150ms
+Upload: POST to /api/upload, server-side byte count</div>
+  </div>
+
+</div>
+
+<script>
+/* ═══════════════════════════════════════════════════════════
+   NETPULSE Frontend  —  talks to its own Express backend
+   All endpoints: /api/ping, /api/download, /api/upload, /api/ip
+═══════════════════════════════════════════════════════════ */
+
+const BASE = '';  // same-origin — no need to hardcode host
+
+// ── State ────────────────────────────────────────────────────
+let testing      = false;
+let currentSpeed = 0;
+let targetSpeed  = 0;
+let animId;
+let wavePoints   = [];
+
+// ── Clock ────────────────────────────────────────────────────
+setInterval(() => {
+  document.getElementById('tsDisplay').textContent =
+    new Date().toTimeString().slice(0,8);
+}, 1000);
+
+// ── Fetch server info + IP ────────────────────────────────────
+(async () => {
+  try {
+    const [ipRes, infoRes] = await Promise.all([
+      fetch(BASE + '/api/ip'),
+      fetch(BASE + '/api/info'),
+    ]);
+    const ipData   = await ipRes.json();
+    const infoData = await infoRes.json();
+
+    document.getElementById('ipDisplay').textContent = 'IP: ' + ipData.ip;
+    document.getElementById('serverVer').textContent = 'v' + infoData.version;
+    document.getElementById('connInfo').innerHTML =
+      '<strong>Connection Info</strong>' +
+      `Public IP: ${ipData.ip}\nServer: Node ${infoData.nodeVersion} · ${infoData.platform}\nUptime: ${Math.floor(infoData.uptime/60)}m ${infoData.uptime%60}s`;
+  } catch(e) {
+    document.getElementById('ipDisplay').textContent = 'IP: n/a';
+    log('Could not reach backend: ' + e.message, 'warn');
+  }
+})();
+
+// ── Logging ───────────────────────────────────────────────────
+function log(msg, cls='') {
+  const t = document.getElementById('terminal');
+  const d = document.createElement('div');
+  d.className = 'log-line' + (cls ? ' '+cls : '');
+  d.textContent = `[${new Date().toTimeString().slice(0,8)}] ${msg}`;
+  t.appendChild(d);
+  t.scrollTop = t.scrollHeight;
+}
+
+// ── Gauge ─────────────────────────────────────────────────────
+const ARC_LEN = 471, MAX_MBPS = 1000;
+function setGauge(mbps) {
+  const pct = Math.min(mbps / MAX_MBPS, 1);
+  document.getElementById('gaugeFill').style.strokeDashoffset = ARC_LEN - pct * ARC_LEN;
+  document.getElementById('gaugeNeedle').style.transform = `rotate(${-90 + pct*180}deg)`;
+}
+
+function animateSpeed() {
+  currentSpeed += (targetSpeed - currentSpeed) * 0.13;
+  if (Math.abs(currentSpeed - targetSpeed) < 0.05) currentSpeed = targetSpeed;
+  const d = currentSpeed < 10
+    ? currentSpeed.toFixed(2)
+    : currentSpeed < 100
+    ? currentSpeed.toFixed(1)
+    : Math.round(currentSpeed).toString();
+  document.getElementById('speedVal').textContent = d;
+  setGauge(currentSpeed);
+  animId = requestAnimationFrame(animateSpeed);
+}
+animateSpeed();
+
+// ── Waveform ──────────────────────────────────────────────────
+const canvas = document.getElementById('waveformCanvas');
+const ctx    = canvas.getContext('2d');
+
+function resizeCanvas() {
+  canvas.width  = canvas.offsetWidth  * devicePixelRatio;
+  canvas.height = canvas.offsetHeight * devicePixelRatio;
+  ctx.scale(devicePixelRatio, devicePixelRatio);
+}
+resizeCanvas();
+window.addEventListener('resize', resizeCanvas);
+
+(function wave() {
+  const W = canvas.offsetWidth, H = canvas.offsetHeight;
+  ctx.clearRect(0,0,W,H);
+  if (wavePoints.length > W) wavePoints.shift();
+  wavePoints.push(testing
+    ? Math.max(0, (currentSpeed / MAX_MBPS) * (0.6 + Math.random()*0.5))
+    : 0);
+
+  // grid
+  ctx.strokeStyle='rgba(0,255,106,0.07)'; ctx.lineWidth=0.5;
+  for(let x=0;x<W;x+=40){ctx.beginPath();ctx.moveTo(x,0);ctx.lineTo(x,H);ctx.stroke();}
+  for(let y=0;y<H;y+=20){ctx.beginPath();ctx.moveTo(0,y);ctx.lineTo(W,y);ctx.stroke();}
+
+  const mid=H*0.55;
+  if(wavePoints.length<2){requestAnimationFrame(wave);return;}
+
+  // fill
+  const g=ctx.createLinearGradient(0,0,0,H);
+  g.addColorStop(0,'rgba(0,255,106,0.22)'); g.addColorStop(1,'rgba(0,255,106,0)');
+  ctx.fillStyle=g;
+  ctx.beginPath();
+  wavePoints.forEach((v,i)=>{
+    const x=(i/W)*W, y=mid-v*(H*0.44);
+    i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  });
+  ctx.lineTo(wavePoints.length,mid); ctx.closePath(); ctx.fill();
+
+  // line
+  ctx.beginPath();
+  ctx.strokeStyle='rgba(0,255,106,0.85)'; ctx.lineWidth=1.5;
+  ctx.shadowColor='rgba(0,255,106,0.55)'; ctx.shadowBlur=6;
+  wavePoints.forEach((v,i)=>{
+    const x=(i/W)*W, y=mid-v*(H*0.44);
+    i===0?ctx.moveTo(x,y):ctx.lineTo(x,y);
+  });
+  ctx.stroke(); ctx.shadowBlur=0;
+
+  if(!testing){
+    ctx.beginPath(); ctx.strokeStyle='rgba(0,255,106,0.18)'; ctx.lineWidth=1;
+    ctx.moveTo(0,mid); ctx.lineTo(W,mid); ctx.stroke();
+  }
+  requestAnimationFrame(wave);
+})();
+
+// ── Phase helpers ─────────────────────────────────────────────
+function setPhase(label, pct) {
+  document.getElementById('phaseText').textContent = label;
+  document.getElementById('phaseBar').style.width = pct+'%';
+}
+function setCardActive(id) {
+  ['ping','dl','ul'].forEach(k=>{
+    const c=document.getElementById('card-'+k);
+    c.classList.remove('active','done');
+    if(k===id) c.classList.add('active');
+  });
+}
+function setCardDone(id) {
+  const c=document.getElementById('card-'+id);
+  c.classList.remove('active'); c.classList.add('done');
+}
+const sleep = ms => new Promise(r=>setTimeout(r,ms));
+
+// ════════════════════════════════════════════════════════
+//  PING TEST — 12 requests to /api/ping, trimmed average
+// ════════════════════════════════════════════════════════
+async function testPing(samples=12) {
+  const times=[];
+  for(let i=0;i<samples;i++){
+    const t0=performance.now();
+    try { await fetch(BASE+'/api/ping?seq='+i, {cache:'no-store'}); }
+    catch{}
+    times.push(performance.now()-t0);
+    await sleep(60);
+  }
+  times.sort((a,b)=>a-b);
+  const trimmed=times.slice(1, Math.ceil(times.length*0.75));
+  return Math.round(trimmed.reduce((a,b)=>a+b,0)/trimmed.length);
+}
+
+// ════════════════════════════════════════════════════════
+//  DOWNLOAD TEST — streaming our own /api/download
+// ════════════════════════════════════════════════════════
+async function testDownload(durationMs=8000) {
+  // 3 parallel streams, each requesting 10 MB
+  const BYTES = 10 * 1024 * 1024;
+  const start  = performance.now();
+  const samples=[];
+  let totalBytes=0, done=false;
+
+  const runStream = async () => {
+    while(!done && performance.now()-start < durationMs-500) {
+      const t0=performance.now();
+      let bytes=0;
+      try {
+        const resp=await fetch(BASE+'/api/download?bytes='+BYTES+'&t='+Date.now(),
+          {cache:'no-store'});
+        const reader=resp.body.getReader();
+        let streamDone=false;
+        while(!streamDone && !done){
+          const {value,done:d}=await reader.read();
+          if(d){streamDone=true;break;}
+          bytes+=value.byteLength;
+          totalBytes+=value.byteLength;
+          const elapsed=(performance.now()-t0)/1000;
+          if(elapsed>0.15){
+            const mbps=(bytes*8)/(elapsed*1e6);
+            if(mbps>0){samples.push(mbps); targetSpeed=mbps;}
+          }
+        }
+      } catch(e){ if(!done) log('DL stream error: '+e.message,'warn'); }
+    }
+  };
+
+  const streams=[runStream(),runStream(),runStream()];
+  const endTime=start+durationMs;
+
+  while(performance.now()<endTime){
+    await sleep(200);
+    const pct=Math.min((performance.now()-start)/durationMs,1);
+    setPhase('DOWNLOAD  '+Math.round(pct*100)+'%', 33+pct*33);
+  }
+  done=true;
+  await Promise.allSettled(streams);
+
+  if(!samples.length) return null;
+  samples.sort((a,b)=>a-b);
+  return samples.slice(Math.floor(samples.length*0.15))
+    .reduce((a,b)=>a+b,0) / Math.ceil(samples.length*0.85);
+}
+
+// ════════════════════════════════════════════════════════
+//  UPLOAD TEST — POST blobs to /api/upload, server counts
+// ════════════════════════════════════════════════════════
+async function testUpload(durationMs=6000) {
+  const CHUNK = 1 * 1024 * 1024; // 1 MB chunks
+  const start  = performance.now();
+  const samples=[];
+
+  const uploadOnce = async () => {
+    const data = new Uint8Array(CHUNK);
+    crypto.getRandomValues(data);
+    const t0=performance.now();
+    try {
+      const resp=await fetch(BASE+'/api/upload?t='+Date.now(), {
+        method:'POST', body:data.buffer, cache:'no-store',
+        headers:{'Content-Type':'application/octet-stream'}
+      });
+      const json=await resp.json();
+      const elapsed=(performance.now()-t0)/1000;
+      const mbps=(json.receivedBytes*8)/(elapsed*1e6);
+      return mbps>0 ? mbps : null;
+    } catch{ return null; }
+  };
+
+  while(performance.now()-start < durationMs) {
+    const [r1,r2]=await Promise.all([uploadOnce(),uploadOnce()]);
+    [r1,r2].forEach(r=>{if(r){samples.push(r);targetSpeed=r;}});
+    const pct=Math.min((performance.now()-start)/durationMs,1);
+    setPhase('UPLOAD  '+Math.round(pct*100)+'%', 66+pct*30);
+    await sleep(100);
+  }
+
+  if(!samples.length) return null;
+  samples.sort((a,b)=>a-b);
+  return samples.slice(Math.floor(samples.length*0.15))
+    .reduce((a,b)=>a+b,0) / Math.ceil(samples.length*0.85);
+}
+
+// ════════════════════════════════════════════════════════
+//  MAIN TEST SEQUENCE
+// ════════════════════════════════════════════════════════
+async function startTest() {
+  if(testing) return;
+  testing=true;
+  const btn=document.getElementById('startBtn');
+  btn.disabled=true; btn.textContent='TESTING…';
+  document.getElementById('resultBadge').className='result-badge';
+  wavePoints=[];
+  ['ping','dl','ul'].forEach(id=>{
+    document.getElementById('card-'+id).classList.remove('active','done');
+    document.getElementById(id==='ping'?'pingVal':id+'Val').textContent='—';
+  });
+  targetSpeed=0;
+
+  log('Initializing test sequence…','info');
+  setPhase('INITIALIZING',2);
+  await sleep(400);
+
+  // ─ PING ─
+  setCardActive('ping');
+  log('Phase 1/3 — Measuring round-trip latency to server…');
+  setPhase('LATENCY TEST',6);
+  let ping=null;
+  try {
+    ping=await testPing(12);
+    document.getElementById('pingVal').textContent=ping;
+    setCardDone('ping');
+    const q = ping<15?'★★★ EXCELLENT':ping<40?'★★☆ GOOD':ping<100?'★☆☆ FAIR':'☆☆☆ POOR';
+    log(`Latency: ${ping} ms — ${q}`,'ok');
+  } catch(e){ log('Ping error: '+e.message,'err'); setCardDone('ping'); }
+  await sleep(250);
+
+  // ─ DOWNLOAD ─
+  setCardActive('dl');
+  log('Phase 2/3 — Streaming download from server (8 s, 3 streams)…');
+  let dl=null;
+  try {
+    dl=await testDownload(8000);
+    if(dl!=null){
+      const v=dl>=100?Math.round(dl):parseFloat(dl.toFixed(1));
+      document.getElementById('dlVal').textContent=v;
+      log(`Download: ${v} Mbps`,'ok');
+    } else {
+      document.getElementById('dlVal').textContent='ERR';
+      log('Download returned no samples','warn');
+    }
+    setCardDone('dl');
+  } catch(e){ log('Download error: '+e.message,'err'); setCardDone('dl'); }
+  targetSpeed=0; await sleep(350);
+
+  // ─ UPLOAD ─
+  setCardActive('ul');
+  log('Phase 3/3 — Uploading to server (6 s, 2 parallel streams)…');
+  let ul=null;
+  try {
+    ul=await testUpload(6000);
+    if(ul!=null){
+      const v=ul>=100?Math.round(ul):parseFloat(ul.toFixed(1));
+      document.getElementById('ulVal').textContent=v;
+      log(`Upload: ${v} Mbps`,'ok');
+    } else {
+      document.getElementById('ulVal').textContent='ERR';
+      log('Upload returned no samples','warn');
+    }
+    setCardDone('ul');
+  } catch(e){ log('Upload error: '+e.message,'err'); setCardDone('ul'); }
+
+  // ─ DONE ─
+  targetSpeed = dl||0;
+  setPhase('TEST COMPLETE',100);
+  log('All tests complete.','ok');
+
+  if(dl&&ul&&ping){
+    const cls = dl>500?'GIGABIT CLASS':dl>200?'HIGH PERFORMANCE':dl>50?'BROADBAND':dl>10?'STANDARD':'SLOW CONNECTION';
+    const badge=document.getElementById('resultBadge');
+    badge.textContent=`⚡ ${cls}  ↓${Math.round(dl)} ↑${Math.round(ul)} Mbps  ·  ${ping}ms`;
+    badge.className='result-badge show';
+    log(`Network class: ${cls} (↓${Math.round(dl)} ↑${Math.round(ul)} Mbps · ${ping}ms)`,'info');
+  }
+
+  testing=false;
+  btn.disabled=false; btn.textContent='▶ RUN AGAIN';
+}
+
+// ── Draw tick marks ───────────────────────────────────────────
+(()=>{
+  const svg=document.getElementById('ticks');
+  const cx=150,cy=150,r=120;
+  for(let i=0;i<=10;i++){
+    const a=Math.PI+(i/10)*Math.PI;
+    const x1=cx+r*Math.cos(a), y1=cy+r*Math.sin(a);
+    const inner=i%5===0?14:7;
+    const x2=cx+(r-inner)*Math.cos(a), y2=cy+(r-inner)*Math.sin(a);
+    const l=document.createElementNS('http://www.w3.org/2000/svg','line');
+    l.setAttribute('x1',x1);l.setAttribute('y1',y1);
+    l.setAttribute('x2',x2);l.setAttribute('y2',y2);
+    l.setAttribute('stroke','rgba(0,255,106,0.28)');
+    l.setAttribute('stroke-width',i%5===0?'2':'1');
+    svg.appendChild(l);
+  }
+})();
+</script>
+</body>
+</html>
